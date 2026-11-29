@@ -1,4 +1,9 @@
-use std::{fs, io, path::PathBuf, time::SystemTime};
+use std::{
+    fs,
+    io::{self, Write},
+    path::PathBuf,
+    time::SystemTime,
+};
 
 use gtk::glib;
 use uuid::Uuid;
@@ -58,10 +63,9 @@ pub fn list_albums() -> Vec<(Uuid, String)> {
         let Ok(json) = fs::read_to_string(&path) else {
             continue;
         };
-        let Ok(mut album) = Album::from_json(&json) else {
+        let Ok(album) = Album::from_json(&json) else {
             continue;
         };
-        album.migrate_legacy_art();
         let modified = entry
             .metadata()
             .and_then(|m| m.modified())
@@ -76,6 +80,7 @@ pub fn list_albums() -> Vec<(Uuid, String)> {
 pub fn delete_album(id: Uuid) -> io::Result<()> {
     fs::remove_file(albums_dir().join(format!("{id}.json")))?;
 
+    // TODO: In next version (v4) delete!!!
     if let Some(dir) = dirs::cache_dir().map(|d| d.join("albumcard").join("covers"))
         && let Ok(entries) = fs::read_dir(dir)
     {
@@ -85,47 +90,51 @@ pub fn delete_album(id: Uuid) -> io::Result<()> {
             }
         }
     }
+    // TODO: till here
 
     Ok(())
 }
 
-/// Copies the image to a safe place, calculates SHA and renames it.
+/// Stores the image under its content hash and returns the hash.
 pub fn store_image(path: PathBuf) -> Result<String, String> {
-    // Get the safe place
-    let dir = match ensure_art_dir() {
-        Ok(v) => v,
-        Err(e) => return Err(e.to_string()),
-    };
+    let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+    let ext = image_ext(&bytes).ok_or("Not a PNG, JPEG or WebP image")?;
+    let hash = sha::Sha256::from_bytes(&bytes);
 
-    // Calculate SHA
-    let hash = sha::Sha256::sha256(path.clone())?;
-
-    // Copy the image
-    if let Err(e) = fs::copy(path.clone(), dir.join(hash.clone())) {
-        return Err(e.to_string());
+    let dir = ensure_art_dir().map_err(|e| e.to_string())?;
+    let target = dir.join(format!("{hash}.{ext}"));
+    if target.exists() {
+        return Ok(hash);
     }
 
-    // Rename the file
-    // if let Err(e) = fs::rename(dir.join(path), dir.join(hash.clone())) {
-    //     return Err(e.to_string());
-    // }
-    
+    let tmp = dir.join(format!(".{hash}.{}.tmp", std::process::id()));
+    let written = (|| -> io::Result<()> {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(&bytes)?;
+        f.sync_all()?;
+        fs::rename(&tmp, &target)
+    })();
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
     Ok(hash)
 }
 
-/// Restore art path from hash.
-pub fn art_path(hash: String) -> PathBuf {
-    ensure_art_dir().unwrap().join(hash)
+/// Path of a stored image, if it exists. Doesn't create anything.
+pub fn art_path(hash: &str) -> Option<PathBuf> {
+    let dir = arts_dir();
+    ["png", "jpg", "jpeg", "webp"]
+        .iter()
+        .map(|e| dir.join(format!("{hash}.{e}")))
+        .find(|p| p.exists())
 }
 
-pub fn image_ext(path: &std::path::Path) -> &'static str {
-    use std::io::Read;
-    let mut buf = [0u8; 12];
-    let _ = std::fs::File::open(path).and_then(|mut f| f.read(&mut buf));
-    match &buf {
-        [0x89, b'P', b'N', b'G', ..] => "png",
-        [0xFF, 0xD8, ..] => "jpg",
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P'] => "webp",
-        _ => "png",
+pub fn image_ext(buf: &[u8]) -> Option<&'static str> {
+    match buf {
+        [0x89, b'P', b'N', b'G', ..] => Some("png"),
+        [0xFF, 0xD8, ..] => Some("jpg"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("webp"),
+        _ => None,
     }
 }

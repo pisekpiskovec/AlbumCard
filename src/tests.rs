@@ -679,6 +679,6 @@ fn our_sha256_output_matches_systems_sha256_output() {
     const SYSTEM: &str = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
     let dir = std::env::temp_dir().join("albumcard-sha-test");
     std::fs::create_dir_all(&dir).unwrap();
-    let our = sha::Sha256::sha256(touch(&dir, "sha")).expect("Sha should be generatable");
+    let our = sha::Sha256::from_file(touch(&dir, "sha")).expect("Sha should be generatable");
     assert_eq!(our.as_str(), SYSTEM);
 }

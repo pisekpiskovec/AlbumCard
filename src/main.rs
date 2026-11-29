@@ -838,7 +838,8 @@ impl SimpleComponent for AppModel {
                 Err(errors) => self.toast(&Self::first_problem(&errors)),
             },
             AppMsg::ExportAlbumArt => {
-                let Some(art) = self.album.cover_hash().map(str::to_string).map(storage::art_path) else {
+                let Some(art) = self.album.cover_file() else {
+                    self.toast("The cover file is missing from the art store.");
                     return;
                 };
                 let dialog = FileDialog::builder().title(gettext("Save image file")).build();
@@ -857,7 +858,8 @@ impl SimpleComponent for AppModel {
                 });
             }
             AppMsg::ExportAlbumArtPathChosen(mut destination) => {
-                let Some(art) = self.album.cover_hash().map(str::to_string).map(storage::art_path) else {
+                let Some(art) = self.album.cover_file() else {
+                    self.toast("The cover file is missing from the art store.");
                     return;
                 };
                 if destination.extension().is_none()
@@ -957,15 +959,11 @@ impl SimpleComponent for AppModel {
         populate_tracklist(&widgets.tracklist_box, &self.album, sender.clone());
 
         // Album art
-        let art_icon = match self.album.cover_hash().map(str::to_string).map(storage::art_path) {
-            Some(ref path) => gtk::Image::from_file(path),
-            None => gtk::Image::from_icon_name("folder-music-symbolic"),
+        let cover = self.album.cover_file();
+        let art_icon = match &cover {
+            Some(p) => { let i = gtk::Image::from_file(p); i.set_pixel_size(96); i },
+            None => { let i = gtk::Image::from_icon_name("folder-music-symbolic"); i.set_pixel_size(48); i },
         };
-        if self.album.cover_hash().map(str::to_string).map(storage::art_path).is_none() {
-            art_icon.set_pixel_size(48);
-        } else {
-            art_icon.set_pixel_size(96);
-        }
         widgets.art_frame.set_child(Some(&art_icon));
 
         // Add menu
@@ -994,8 +992,8 @@ impl SimpleComponent for AppModel {
             widgets.save_button.remove_css_class("suggested-action");
         }
 
-        widgets.del_art_action.set_enabled(self.album.cover_hash().map(str::to_string).map(storage::art_path).is_some());
-        widgets.export_art_action.set_enabled(self.album.cover_hash().map(str::to_string).map(storage::art_path).is_some());
+        widgets.del_art_action.set_enabled(self.album.cover_hash().is_some());
+        widgets.export_art_action.set_enabled(cover.is_some());
 
         let _ = &widgets.split_view;
     }

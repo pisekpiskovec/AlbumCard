@@ -380,7 +380,7 @@ fn write_track_inner(
             tag.remove_picture_type(lofty::picture::PictureType::CoverFront);
             tag.push_picture(picture.clone());
         }
-        None if album.cover_hash().map(str::to_string).map(crate::storage::art_path).is_none() => tag.remove_picture_type(lofty::picture::PictureType::CoverFront),
+        None if album.cover_hash().is_none() => tag.remove_picture_type(lofty::picture::PictureType::CoverFront),
         None => {}
     }
 
@@ -481,15 +481,18 @@ pub fn extract_cover(audio: &Path, dest_dir: &Path, stem: &str) -> Result<Option
 pub fn write_album_tags(album: &Album, save_position: bool) -> WriteSummary {
     let mut summary = WriteSummary::default();
 
-    let picture = match &album.cover_hash().map(str::to_string).map(crate::storage::art_path) {
-        Some(art_path) => match load_cover(art_path) {
-            Ok(pic) => Some(pic),
-            Err(e) => {
-                summary.art_error = Some(format!("{}: {e}", art_path.display()));
-                None
+    let picture = match album.cover_hash() {
+        None => None,
+        Some(hash) => match crate::storage::art_path(hash) {
+            None => { summary.art_error = Some(format!("stored cover {hash} is missing")); None }
+            Some(p) => match load_cover(&p) {
+                Ok(pic) => Some(pic),
+                Err(e) => {
+                    summary.art_error = Some(format!("{}: {e}", p.display()));
+                    None
+                }
             }
         },
-        None => None,
     };
 
     let positions = album.item_positions();

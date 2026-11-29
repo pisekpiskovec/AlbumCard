@@ -97,7 +97,7 @@ impl Album {
             release_date,
             genre: genre.to_string(),
             items: Vec::new(),
-            art_path: art,
+            art_path: None,
             art_hashes: if hash.is_empty() { Vec::new() } else { [(PictureType::CoverFront, hash)].to_vec() },
         })
     }
@@ -376,5 +376,9 @@ impl Album {
         if let Some(p) = self.art_path.take() && let Ok(h) = storage::store_image(p) {
             self.set_art(PictureType::CoverFront, h);
         }
+    }
+
+    pub fn cover_file(&self) -> Option<PathBuf> {
+        self.cover_hash().and_then(storage::art_path)
     }
 }

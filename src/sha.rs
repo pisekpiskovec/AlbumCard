@@ -121,7 +121,7 @@ impl Sha256 {
         // check if we have a full block ready for processing
         if self.block.len() == 64 {
             self.process_block();
-            self.block = Vec::with_capacity(64);
+            self.block.clear();
         }
     }
 
@@ -166,14 +166,9 @@ impl Sha256 {
         )
     }
 
-    pub fn sha256(file: PathBuf) -> Result<String, String> {
-        if !file.is_file() || !file.exists() {
-            return Err("File does not exist or is not file".to_string());
-        }
+    pub fn from_bytes(data: &[u8]) -> String {
         let mut hasher: Self = Self::default();
-        let f = File::open(&file).map_err(|e| e.to_string())?;
-        hasher.process_input(f).map_err(|e| e.to_string())?;
-
-        Ok(hasher.print_hash())
+        hasher.process_input(data).expect("hasing an in-memory slice cannot fail");
+        hasher.print_hash()
     }
 }
