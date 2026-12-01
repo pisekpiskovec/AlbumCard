@@ -31,6 +31,7 @@ use crate::models::{
     track::Track,
 };
 use crate::renaming::{NameParts, PlannedRename};
+use crate::storage::PictureType::CoverFront;
 use crate::storage::store_image;
 
 #[derive(Debug)]
@@ -741,7 +742,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::ImageFileChosen(art_path) => {
                 match store_image(art_path) {
-                    Ok(hash) => self.album.set_art(lofty::picture::PictureType::CoverFront, hash),
+                    Ok(hash) => self.album.set_art(CoverFront, hash),
                     Err(e) => self.toast(&format!("Couldn't open image: {e}")),
                 }
             }
@@ -749,7 +750,7 @@ impl SimpleComponent for AppModel {
                 // self.config.save().ok();
                 self.leave(Pending::Quit, &sender);
             }
-            AppMsg::ClearAlbumArt => self.album.clear_art(lofty::picture::PictureType::CoverFront),
+            AppMsg::ClearAlbumArt => self.album.clear_art(CoverFront),
             AppMsg::DeleteAlbumRequest(id) => {
                 let name = self
                     .sidebar_albums
@@ -894,7 +895,7 @@ impl SimpleComponent for AppModel {
                 // Cover first, so a folder's cover wins over art embedded in its tracks.
                 if let Some(cover) = plan.cover && (plan.audio.is_empty() || self.album.art_hashes.is_empty()) {
                     match store_image(cover) {
-                        Ok(hash) => self.album.set_art(lofty::picture::PictureType::CoverFront, hash),
+                        Ok(hash) => self.album.set_art(CoverFront, hash),
                         Err(e) => self.toast(&format!("Couldn't open image: {e}")),
                     }
                 }
@@ -1118,7 +1119,7 @@ impl AppModel {
                 let _ = std::fs::remove_file(&tmp);
                 match stored {
                     Ok(h) => {
-                        self.album.set_art(lofty::picture::PictureType::CoverFront, h);
+                        self.album.set_art(CoverFront, h);
                         self.toast(&gettext("Album art taken from the new track."));
                     },
                     Err(e) => self.toast(&format!("Couldn't store the cover: {e}")),

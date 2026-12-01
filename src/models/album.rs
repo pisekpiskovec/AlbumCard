@@ -1,6 +1,5 @@
-use crate::{models::track::{DiscLabel, Track}, storage};
+use crate::{models::track::{DiscLabel, Track}, storage::{self, PictureType}};
 use chrono::NaiveDate;
-use lofty::picture::PictureType;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use uuid::Uuid;
