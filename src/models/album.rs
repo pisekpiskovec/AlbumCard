@@ -1,4 +1,4 @@
-use crate::{models::track::{DiscLabel, Track}, storage::{self, PictureType}};
+use crate::{models::{art::{ArtEntry, PictureType}, track::{DiscLabel, Track}}, storage::self};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -22,8 +22,12 @@ pub struct Album {
     pub(crate) genre: String,
     items: Vec<AlbumItem>,
     #[serde(default, skip_serializing)]
+    #[deprecated]
     art_path: Option<PathBuf>,
+    #[deprecated]
+    #[serde(default, skip_serializing)]
     pub art_hashes: Vec<(PictureType, String)>,
+    pub art: Vec<ArtEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +58,7 @@ pub struct AlbumEdit {
     pub genre: String,
     pub mode: AlbumMode,
 }
+
 
 impl std::fmt::Display for AlbumItemPosition {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -97,7 +102,8 @@ impl Album {
             genre: genre.to_string(),
             items: Vec::new(),
             art_path: None,
-            art_hashes: if hash.is_empty() { Vec::new() } else { [(PictureType::CoverFront, hash)].to_vec() },
+            art_hashes: if hash.is_empty() { Vec::new() } else { [(PictureType::CoverFront, hash.clone())].to_vec() },
+            art: if hash.is_empty() { Vec::new() } else { vec![ArtEntry {kind: PictureType::CoverFront, hash}] },
         })
     }
 
@@ -113,6 +119,7 @@ impl Album {
             items: Vec::new(),
             art_path: None,
             art_hashes: Vec::new(),
+            art: Vec::new(),
         }
     }
 
@@ -357,27 +364,51 @@ impl Album {
     }
 
     pub fn set_art(&mut self, kind: PictureType, hash: String) {
-        self.art_hashes.retain(|(k, _)| *k != kind);
-        self.art_hashes.push((kind, hash));
+        self.art.retain(|e| e.kind != kind);
+        self.art.push(ArtEntry {kind, hash});
     }
 
     pub fn clear_art(&mut self, kind: PictureType) {
-        self.art_hashes.retain(|(k, _)| *k != kind);
+        self.art.retain(|e| e.kind != kind);
     }
 
     pub fn cover_hash(&self) -> Option<&str> {
-        self.art_hashes.iter().find(|(k, _)| *k == PictureType::CoverFront).map(|(_, h)| h.as_str())
+        self.art_of(PictureType::CoverFront).next().map(|e| e.hash.as_str())
     }
 
     /// Called once, from `load_album`. No-op when there's nothing to migrate.
+    #[allow(deprecated)]
     pub fn migrate_legacy_art(&mut self) {
-        if self.cover_hash().is_some() { self.art_path = None; return; }
-        if let Some(p) = self.art_path.take() && let Ok(h) = storage::store_image(p) {
+        for (kind, hash) in std::mem::take(&mut self.art_hashes) {
+            self.add_art(kind, hash);
+        }
+        if let Some(p) = self.art_path.take() && self.cover_hash().is_none() && let Ok(h) = storage::store_image(p) {
             self.set_art(PictureType::CoverFront, h);
         }
     }
 
     pub fn cover_file(&self) -> Option<PathBuf> {
         self.cover_hash().and_then(storage::art_path)
+    }
+
+    /// Appends or does nothing if the same `(kind, hash)` is already there.
+    pub fn add_art(&mut self, kind: PictureType, hash: String) {
+        let entry = ArtEntry { kind, hash };
+        if !self.art.contains(&entry) {
+            self.art.push(entry);
+        }
+    }
+
+    /// Removes one entry.
+    pub fn remove_art(&mut self, index: usize) -> Option<ArtEntry> {
+        if index >= self.art.len() {
+            return None;
+        }
+        Some(self.art.remove(index))
+    }
+
+    /// Iterates the entres of one kind.
+    pub fn art_of(&self, kind: PictureType) -> impl Iterator<Item = &ArtEntry> {
+        self.art.iter().filter(move |e| e.kind == kind)
     }
 }

@@ -11,18 +11,6 @@ use uuid::Uuid;
 
 use crate::{models::album::Album, sha};
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PictureType {
-    #[default]
-    CoverFront,
-    CoverBack,
-    Artist,
-    Band,
-    ScreenCapture,
-    BandLogo,
-    BrightFish,
-}
-
 fn albums_dir() -> PathBuf {
     glib::user_data_dir().join("albumcard").join("albums")
 }

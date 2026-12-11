@@ -3,8 +3,10 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 use crate::models::album::Album;
+use crate::models::art::PictureType;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Track {
     pub(crate) file_path: PathBuf,
     pub(crate) title: String,
@@ -20,6 +22,7 @@ pub struct Track {
     pub(crate) sort_composer: Option<String>,
     pub(crate) sort_performer: Option<String>,
     pub(crate) sort_track_title: Option<String>,
+    pub art_hashes: Vec<(PictureType, String)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

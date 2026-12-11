@@ -7,8 +7,7 @@ const DEFAULT_SINGLE_PATTERN: &str = "%{artist} - %{title}";
 
 use crate::{
     config, import::{natural_cmp, plan_drop}, models::{
-        album::{Album, AlbumItem, AlbumItemPosition, AlbumMode::*},
-        track::{DiscLabel, Track, TrackEdit, TrackFieldError},
+        album::{Album, AlbumItem, AlbumItemPosition, AlbumMode::*}, art::ArtEntry, track::{DiscLabel, Track, TrackEdit, TrackFieldError},
     }, renaming::{NameParts, PlannedRename, apply, plan, render, validate_pattern}, sha, tags::{read_track_edit, write_album_tags},
 };
 
@@ -80,6 +79,7 @@ fn parsing_album_items() {
         sort_composer: None,
         sort_performer: None,
         sort_track_title: None,
+        art_hashes: Vec::new(),
     };
 
     let mut album =
@@ -349,6 +349,7 @@ fn track_artist_and_genre_fall_back_to_the_album_when_unset() {
 
 #[test]
 fn album_round_trips_through_json() {
+    const IMG_SHA: &str = "87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7";
     let mut album = Album::new(Ep, "Limbus Company OST", "ProjectMoon", "", "Soundtrack", None).expect("valid date");
 
     album.add_disk();
@@ -358,6 +359,7 @@ fn album_round_trips_through_json() {
     track.artist = Some("Studio EIM".to_string());
     album.add_track(track, 1);
     album.add_void(3);
+    album.add_art(crate::models::art::PictureType::default(), IMG_SHA.to_owned());
 
     let json = album.to_json().expect("serialization should succeed");
     let restored = Album::from_json(&json).expect("deserialization should succeed");
@@ -679,6 +681,128 @@ fn our_sha256_output_matches_systems_sha256_output() {
     const SYSTEM: &str = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
     let dir = std::env::temp_dir().join("albumcard-sha-test");
     std::fs::create_dir_all(&dir).unwrap();
-    let our = sha::Sha256::from_file(touch(&dir, "sha")).expect("Sha should be generatable");
+    let bytes = fs::read(&touch(&dir, "sha")).map_err(|e| e.to_string()).unwrap();
+    let our = sha::Sha256::from_bytes(&bytes);
     assert_eq!(our.as_str(), SYSTEM);
+}
+
+#[test]
+fn adding_art_appends() {
+    let mut album =
+        Album::new(Ep, "Limbus Company OST", "ProjectMoon", "2023-01-01", "Soundtrack", None).expect("valid date");
+
+    assert_eq!(album.art.first(), None);
+
+    const IMG_SHA: &str = "87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7";
+    album.add_art(crate::models::art::PictureType::default(), IMG_SHA.to_owned());
+    assert_eq!(album.art.first(), Some(&ArtEntry { kind: crate::models::art::PictureType::CoverFront, hash: IMG_SHA.to_owned()}));
+}
+
+#[test]
+fn adding_art_does_nothing_on_duplicate() {
+    const IMG_SHA: &str = "87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7";
+    let mut album =
+        Album::new(Ep, "Limbus Company OST", "ProjectMoon", "2023-01-01", "Soundtrack", None).expect("valid date");
+
+    album.add_art(crate::models::art::PictureType::default(), IMG_SHA.to_owned());
+    assert_eq!(album.art[0], ArtEntry { kind: crate::models::art::PictureType::CoverFront, hash: IMG_SHA.to_owned()});
+
+    album.add_art(crate::models::art::PictureType::default(), IMG_SHA.to_owned());
+    assert_eq!(album.art.len(), 1);
+}
+
+#[test]
+fn removing_art_removes_only_one_entry() {
+    const SHA1: &str = "87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7";
+    const SHA2: &str = "0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f";
+
+    let mut album =
+        Album::new(Ep, "Limbus Company OST", "ProjectMoon", "2023-01-01", "Soundtrack", None).expect("valid date");
+
+    album.add_art(crate::models::art::PictureType::default(), SHA1.to_owned());
+    album.add_art(crate::models::art::PictureType::default(), SHA2.to_owned());
+    assert_eq!(album.art.len(), 2);
+
+    album.remove_art(0);
+    assert_eq!(album.art[0], ArtEntry { kind: crate::models::art::PictureType::CoverFront, hash: SHA2.to_owned()});
+}
+
+#[test]
+fn art_of_iterates_only_one_kind() {
+    const SHA1: &str = "87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7";
+    const SHA2: &str = "0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f";
+
+    let mut album =
+        Album::new(Ep, "Limbus Company OST", "ProjectMoon", "2023-01-01", "Soundtrack", None).expect("valid date");
+
+    album.add_art(crate::models::art::PictureType::CoverFront, SHA1.to_owned());
+    album.add_art(crate::models::art::PictureType::CoverBack, SHA2.to_owned());
+    assert_eq!(album.art.len(), 2);
+
+    assert_eq!(album.art_of(crate::models::art::PictureType::CoverFront).next().cloned(), Some(ArtEntry { kind: crate::models::art::PictureType::CoverFront, hash: SHA1.to_owned()}));
+}
+
+#[test]
+fn set_art_replaces_all_of_the_same_type() {
+    const SHA1: &str = "87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7";
+    const SHA2: &str = "0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f";
+    const SHA3: &str = "a3a5e715f0cc574a73c3f9bebb6bc24f32ffd5b67b387244c2c909da779a1478";
+
+    let mut album =
+        Album::new(Ep, "Limbus Company OST", "ProjectMoon", "2023-01-01", "Soundtrack", None).expect("valid date");
+
+    album.add_art(crate::models::art::PictureType::CoverFront, SHA1.to_owned());
+    album.add_art(crate::models::art::PictureType::CoverFront, SHA2.to_owned());
+    assert_eq!(album.art.len(), 2);
+
+    album.set_art(crate::models::art::PictureType::CoverFront, SHA3.to_owned());
+    assert_eq!(album.art.len(), 1);
+    assert_eq!(album.art[0], ArtEntry { kind: crate::models::art::PictureType::CoverFront, hash: SHA3.to_owned()});
+}
+
+#[test]
+fn set_art_followed_by_cover_hash_returns_the_hash() {
+    const IMG_SHA: &str = "87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7";
+    let mut album =
+        Album::new(Ep, "Limbus Company OST", "ProjectMoon", "2023-01-01", "Soundtrack", None).expect("valid date");
+
+    album.add_art(crate::models::art::PictureType::default(), IMG_SHA.to_owned());
+    assert_eq!(album.art[0], ArtEntry { kind: crate::models::art::PictureType::CoverFront, hash: IMG_SHA.to_owned()});
+    assert_eq!(album.cover_hash(), Some(IMG_SHA));
+}
+
+#[test]
+fn clear_art_removes_the_entries_of_that_kins_and_leaves_the_other_kinds_alone() {
+    const SHA1: &str = "87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7";
+    const SHA2: &str = "0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f";
+    const SHA3: &str = "a3a5e715f0cc574a73c3f9bebb6bc24f32ffd5b67b387244c2c909da779a1478";
+    let mut album =
+        Album::new(Ep, "Limbus Company OST", "ProjectMoon", "2023-01-01", "Soundtrack", None).expect("valid date");
+
+    album.add_art(crate::models::art::PictureType::CoverFront, SHA1.to_owned());
+    album.add_art(crate::models::art::PictureType::CoverFront, SHA2.to_owned());
+    album.add_art(crate::models::art::PictureType::CoverBack,  SHA3.to_owned());
+    assert_eq!(album.art.len(), 3);
+    
+    album.clear_art(crate::models::art::PictureType::CoverFront);
+    assert_eq!(album.art.len(), 1);
+    assert_eq!(album.art[0], ArtEntry { kind: crate::models::art::PictureType::CoverBack, hash: SHA3.to_owned()});
+}
+
+#[test]
+fn old_json_containing_only_art_path_ends_up_in_art_after_migrate_legacy_art() {
+    const JSON: &str = r#"{ "id": "2a16c41f-a406-49b1-b4a8-013e258d740f", "mode": "Single", "title": "City Blue", "album_artist": "Mili", "release_date": "2026-11-20", "genre": "Alternative", "items": [ { "Track": { "file_path": "/home/pisek/Stažené/Mili - City Blue.mp3", "title": "City Blue", "genre": null, "release_date": null, "artist": null, "performer": "Mili", "composer": "Yamato Kasai; Cassie Wei", "lyricist": "Cassie Wei", "remixer": null, "sort_album_title": null, "sort_album_artist": null, "sort_composer": null, "sort_performer": null, "sort_track_title": null } } ], "art_path": "/home/pisek/Stažené/City Blue - Single_cover.png" }"#;
+
+    let mut album = Album::from_json(JSON).expect("deserialization should succeed");
+    album.migrate_legacy_art();
+    assert_eq!(album.art.len(), 1);
+}
+
+#[test]
+fn old_json_containing_only_art_hashes_ends_up_in_art_after_migrate_legacy_art() {
+    const JSON: &str = r#"{ "id": "00a0f1bc-f64e-479a-b708-d76f1fa55274", "mode": "Single", "title": "Not My Paradiso", "album_artist": "Mili", "release_date": "2026-08-03", "genre": "Soundtrack", "items": [ { "Track": { "file_path": "/home/pisek/Hudba/retag/Mili - Not My Paradiso.mp3", "title": "Not My Paradiso", "genre": null, "release_date": null, "artist": null, "performer": "Mili", "composer": "Cassie Wei; Yamato Kasai", "lyricist": "Cassie Wei", "remixer": null, "sort_album_title": null, "sort_album_artist": null, "sort_composer": null, "sort_performer": null, "sort_track_title": null } } ], "art_hashes": [ [ "CoverFront", "cf9ca94bf40368f0884e840194ba4a3e3e05d49af12d02b45f54ca3736bc1538" ] ] }"#;
+
+    let mut album = Album::from_json(JSON).expect("deserialization should succeed");
+    album.migrate_legacy_art();
+    assert_eq!(album.art.len(), 1);
 }

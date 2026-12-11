@@ -25,13 +25,13 @@ use crate::dialogs::album_edit::{AlbumEditDialog, AlbumEditOutput, AlbumEditPurp
 use crate::dialogs::preferences::{PreferencesDialog, PreferencesOutput};
 use crate::dialogs::track_edit::{TrackEditDialog, TrackEditOutput, TrackEditTarget};
 use crate::models::album::AlbumEdit;
+use crate::models::art::PictureType::CoverFront;
 use crate::models::track::TrackEdit;
 use crate::models::{
     album::{Album, AlbumItem, AlbumItemType, AlbumMode},
     track::Track,
 };
 use crate::renaming::{NameParts, PlannedRename};
-use crate::storage::PictureType::CoverFront;
 use crate::storage::store_image;
 
 #[derive(Debug)]
