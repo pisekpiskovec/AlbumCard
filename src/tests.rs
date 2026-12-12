@@ -8,7 +8,7 @@ const DEFAULT_SINGLE_PATTERN: &str = "%{artist} - %{title}";
 use crate::{
     config, import::{natural_cmp, plan_drop}, models::{
         album::{Album, AlbumItem, AlbumItemPosition, AlbumMode::*}, art::ArtEntry, track::{DiscLabel, Track, TrackEdit, TrackFieldError},
-    }, renaming::{NameParts, PlannedRename, apply, plan, render, validate_pattern}, sha, tags::{read_track_edit, write_album_tags},
+    }, renaming::{NameParts, PlannedRename, apply, plan, render, validate_pattern}, sha, tags::{read_track_edit, write_album_tags, write_album_tags_with},
 };
 
 fn silent_mp3(name: &str) -> PathBuf {
@@ -60,6 +60,18 @@ fn touch(dir: &Path, name: &str) -> PathBuf {
     let p = dir.join(name);
     fs::write(&p, b"x").unwrap();
     p
+}
+
+fn png(dir: &Path, name: &str, marker: u8) -> PathBuf {
+    let p = dir.join(name);
+    fs::write(&p, [0x89, b'P', b'N', b'G', 13, 10, 26, 10, marker]).unwrap();
+    p
+}
+
+fn pictures_in(path: &Path) -> Vec<(lofty::picture::PictureType, u8)> {
+    use lofty::{file::TaggedFileExt, probe::Probe};
+    let t = Probe::open(path).unwrap().read().unwrap();
+    t.primary_tag().map(|t| t.pictures().iter().map(|p| (p.pic_type(), p.data()[8])).collect()).unwrap_or_default()
 }
 
 #[test]
@@ -543,8 +555,7 @@ fn missing_values_become_empty_and_slashes_are_replaced() {
     p.year = None;
     p.disk = None;
     assert_eq!(render("%{artist} (%{year}) %{disk}", &p).unwrap(), "AC-DC ()");
-    let mut empty = NameParts::default();
-    empty.title = "  ".into();
+    let empty = crate::renaming::NameParts {title: "  ".into(), ..NameParts::default() };
     assert!(render("%{title}", &empty).is_none());
 }
 
@@ -651,7 +662,7 @@ fn folder_imporst_audio_in_order_and_prefers_cover() {
     fs::create_dir(dir.join("sub")).unwrap();
     touch(&dir.join("sub"), "ignored.mp3");
 
-    let plan = plan_drop(&[dir.clone()]);
+    let plan = plan_drop(std::slice::from_ref(&dir));
     assert_eq!(plan.audio, vec![dir.join("2 - second.MP3"), dir.join("10 - last.mp3")]);
     assert_eq!(plan.cover, Some(dir.join("Cover.JPG")));
     assert_eq!(plan.ignored, 1, "only notes.txt counts; hidden files and sub-folders are skipped silently");
@@ -662,7 +673,7 @@ fn without_a_cover_named_image_the_first_image_is_used() {
     let dir = scratch_drop("nocover");
     touch(&dir, "b.png");
     touch(&dir, "a.webp");
-    assert_eq!(plan_drop(&[dir.clone()]).cover, Some(dir.join("a.webp")));
+    assert_eq!(plan_drop(std::slice::from_ref(&dir)).cover, Some(dir.join("a.webp")));
 }
 
 #[test]
@@ -681,7 +692,7 @@ fn our_sha256_output_matches_systems_sha256_output() {
     const SYSTEM: &str = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
     let dir = std::env::temp_dir().join("albumcard-sha-test");
     std::fs::create_dir_all(&dir).unwrap();
-    let bytes = fs::read(&touch(&dir, "sha")).map_err(|e| e.to_string()).unwrap();
+    let bytes = fs::read(touch(&dir, "sha")).map_err(|e| e.to_string()).unwrap();
     let our = sha::Sha256::from_bytes(&bytes);
     assert_eq!(our.as_str(), SYSTEM);
 }
@@ -791,7 +802,10 @@ fn clear_art_removes_the_entries_of_that_kins_and_leaves_the_other_kinds_alone()
 
 #[test]
 fn old_json_containing_only_art_path_ends_up_in_art_after_migrate_legacy_art() {
-    const JSON: &str = r#"{ "id": "2a16c41f-a406-49b1-b4a8-013e258d740f", "mode": "Single", "title": "City Blue", "album_artist": "Mili", "release_date": "2026-11-20", "genre": "Alternative", "items": [ { "Track": { "file_path": "/home/pisek/Stažené/Mili - City Blue.mp3", "title": "City Blue", "genre": null, "release_date": null, "artist": null, "performer": "Mili", "composer": "Yamato Kasai; Cassie Wei", "lyricist": "Cassie Wei", "remixer": null, "sort_album_title": null, "sort_album_artist": null, "sort_composer": null, "sort_performer": null, "sort_track_title": null } } ], "art_path": "/home/pisek/Stažené/City Blue - Single_cover.png" }"#;
+    let dir = std::env::temp_dir().join("albumcard-art-tests");
+    fs::create_dir_all(&dir).unwrap();
+    png(&dir, "City Blue - Single_cover.png", 1);
+    const JSON: &str = r#"{ "id": "2a16c41f-a406-49b1-b4a8-013e258d740f", "mode": "Single", "title": "City Blue", "album_artist": "Mili", "release_date": "2026-11-20", "genre": "Alternative", "items": [ { "Track": { "file_path": "/home/pisek/Stažené/Mili - City Blue.mp3", "title": "City Blue", "genre": null, "release_date": null, "artist": null, "performer": "Mili", "composer": "Yamato Kasai; Cassie Wei", "lyricist": "Cassie Wei", "remixer": null, "sort_album_title": null, "sort_album_artist": null, "sort_composer": null, "sort_performer": null, "sort_track_title": null } } ], "art_path": "/tmp/albumcard-art-tests/City Blue - Single_cover.png" }"#;
 
     let mut album = Album::from_json(JSON).expect("deserialization should succeed");
     album.migrate_legacy_art();
@@ -805,4 +819,55 @@ fn old_json_containing_only_art_hashes_ends_up_in_art_after_migrate_legacy_art()
     let mut album = Album::from_json(JSON).expect("deserialization should succeed");
     album.migrate_legacy_art();
     assert_eq!(album.art.len(), 1);
+}
+
+#[test]
+fn the_art_list_is_written_in_order_and_is_the_truth() {
+    use crate::models::art::PictureType as K;
+    use lofty::picture::PictureType as L;
+    let dir = std::env::temp_dir().join("albumcard-art-tests");
+    fs::create_dir_all(&dir).unwrap();
+    let files: std::collections::HashMap<&str, PathBuf> =
+        [("h1", png(&dir, "1.png", 1)), ("h2", png(&dir, "2.png", 2)), ("h3", png(&dir, "3.png", 3))].into();
+    let resolve = |h: &str| files.get(h).cloned();
+    
+    let path = silent_mp3("art.mp3");
+    let mut album = Album::new(Ep, "A", "Artist", "", "G", None).unwrap();
+    album.add_track(track_at(path.clone(), "Song"), 1);
+    album.add_art(K::CoverFront, "h1".into());
+    album.add_art(K::CoverFront, "h2".into());
+    album.add_art(K::CoverFront, "h3".into());
+
+    let s = write_album_tags_with(&album, true, &resolve);
+    assert!(s.art_error.is_none() && s.failures().next().is_none());
+    assert_eq!(pictures_in(&path), vec![(L::CoverFront, 1), (L::CoverFront, 2), (L::CoverBack, 3)]);
+
+    album.remove_art(1);
+    write_album_tags_with(&album, true, &resolve);
+    assert_eq!(pictures_in(&path), vec![(L::CoverFront, 1), (L::CoverBack, 3)]);
+
+    album.art.clear();
+    write_album_tags_with(&album, true, &resolve);
+    assert!(pictures_in(&path).is_empty());
+}
+
+
+
+#[test]
+fn a_missing_stored_image_leaves_the_files_pictures_alone() {
+    use crate::models::art::PictureType as K;
+    use lofty::picture::PictureType as L;
+    let dir = std::env::temp_dir().join("albumcard-art-tests");
+    fs::create_dir_all(&dir).unwrap();
+    let img = png(&dir, "keep.png", 9);
+    let path = silent_mp3("art-missing.mp3");
+    let mut album = Album::new(Ep, "A", "Artist", "", "G", None).unwrap();
+    album.add_track(track_at(path.clone(), "Song"), 1);
+    album.add_art(K::CoverFront, "ok".into());
+    write_album_tags_with(&album, true, &|h| (h == "ok").then(|| img.clone()));
+
+    album.add_art(K::CoverBack, "gone".into());
+    let s = write_album_tags_with(&album, true, &|h| (h == "ok").then(|| img.clone()));
+    assert!(s.art_error.is_some());
+    assert_eq!(pictures_in(&path), vec![(L::CoverFront, 9)]);
 }

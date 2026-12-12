@@ -1,15 +1,11 @@
 use std::{
-    fs,
-    io::{self, Write},
-    path::PathBuf,
-    time::SystemTime,
+    fs::self, io::{self, Write}, path::PathBuf, time::SystemTime,
 };
 
 use gtk::glib;
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{models::album::Album, sha};
+use crate::{models::{album::Album}, sha};
 
 fn albums_dir() -> PathBuf {
     glib::user_data_dir().join("albumcard").join("albums")

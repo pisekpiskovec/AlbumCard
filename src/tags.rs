@@ -33,6 +33,7 @@ use lofty::{
 use crate::models::{
     album::{Album, AlbumItem, AlbumItemPosition},
     track::TrackEdit,
+    art::PictureType as Kind
 };
 
 fn parse_opts() -> ParseOptions {
@@ -280,18 +281,11 @@ fn put(tag: &mut Tag, key: ItemKey, value: Option<&str>) -> bool {
     }
 }
 
-fn load_cover(path: &Path) -> Result<Picture, TagError> {
-    let mut file = File::open(path)?;
-    let mut picture = Picture::from_reader(&mut file)?;
-    picture.set_pic_type(lofty::picture::PictureType::CoverFront);
-    Ok(picture)
-}
-
 fn write_track_inner(
     album: &Album,
     track: &crate::models::track::Track,
     position: Option<AlbumItemPosition>,
-    picture: Option<&Picture>,
+    pictures: Option<&[Picture]>,
     unsupported: &mut Vec<&'static str>,
     write_position: bool,
 ) -> Result<(), TagError> {
@@ -306,6 +300,8 @@ fn write_track_inner(
         let tag_type = tagged.primary_tag_type();
         tagged.insert_tag(Tag::new(tag_type));
     }
+
+    let is_mpeg = tagged.file_type() == FileType::Mpeg;
 
     let tag = tagged
         .primary_tag_mut()
@@ -374,14 +370,18 @@ fn write_track_inner(
     // Year is best-effors: formats with a separate year frame (e.g. ID3v2.3) get it,
     // ID3v2.4 has none and the recording date already carries the year.
     let _ = put(tag, ItemKey::Year, year.as_deref());
-
-    match picture {
-        Some(picture) => {
-            tag.remove_picture_type(lofty::picture::PictureType::CoverFront);
-            tag.push_picture(picture.clone());
+    
+    if is_mpeg {
+        if let Some(pictures) = pictures {
+            while !tag.pictures().is_empty() {
+                tag.remove_picture(0);
+            }
+            for p in pictures {
+                tag.push_picture(p.clone());
+            }
         }
-        None if album.cover_hash().is_none() => tag.remove_picture_type(lofty::picture::PictureType::CoverFront),
-        None => {}
+    } else if !album.art.is_empty() {
+        unsupported.push("album art");
     }
 
     tagged.save_to_path(path, write_opts()).map_err(err)?;
@@ -401,11 +401,11 @@ fn write_track(
     album: &Album,
     track: &crate::models::track::Track,
     position: Option<AlbumItemPosition>,
-    picture: Option<&Picture>,
+    pictures: Option<&[Picture]>,
     write_position: bool,
 ) -> (Result<(), TagError>, Vec<&'static str>) {
     let mut unsupported = Vec::new();
-    let result = write_track_inner(album, track, position, picture, &mut unsupported, write_position);
+    let result = write_track_inner(album, track, position, pictures, &mut unsupported, write_position);
     (result, unsupported)
 }
 
@@ -477,22 +477,19 @@ pub fn extract_cover(audio: &Path, dest_dir: &Path, stem: &str) -> Result<Option
 ///
 /// Track numbers come from `item_positions()`, so Voids leave real gaps in the numbering.
 /// No totals are written (track/disc totals are ambiguous with gaps).
-/// Cover art is only embedded when the album has one; an album without art leaves any picture already in the files alone.
 pub fn write_album_tags(album: &Album, save_position: bool) -> WriteSummary {
-    let mut summary = WriteSummary::default();
+    write_album_tags_with(album, save_position, &crate::storage::art_path)
+}
 
-    let picture = match album.cover_hash() {
-        None => None,
-        Some(hash) => match crate::storage::art_path(hash) {
-            None => { summary.art_error = Some(format!("stored cover {hash} is missing")); None }
-            Some(p) => match load_cover(&p) {
-                Ok(pic) => Some(pic),
-                Err(e) => {
-                    summary.art_error = Some(format!("{}: {e}", p.display()));
-                    None
-                }
-            }
-        },
+pub fn write_album_tags_with(
+    album: &Album,
+    save_position: bool,
+    resolve: &dyn Fn(&str) -> Option<PathBuf>,
+) -> WriteSummary {
+    let mut summary = WriteSummary::default();
+    let pictures = match load_pictures(album, resolve) {
+        Ok(p) => Some(p),
+        Err(e) => { summary.art_error = Some(e); None }
     };
 
     let positions = album.item_positions();
@@ -500,7 +497,7 @@ pub fn write_album_tags(album: &Album, save_position: bool) -> WriteSummary {
         let AlbumItem::Track(track) = item else {
             continue;
         };
-        let (result, unsupported) = write_track(album, track, position, picture.as_ref(), save_position);
+        let (result, unsupported) = write_track(album, track, position, pictures.as_deref(), save_position);
         summary.reports.push(WriteReport {
             index,
             path: track.file_path.clone(),
@@ -535,4 +532,15 @@ fn all_values(tag: &Tag, key: ItemKey) -> String {
 
 fn joined(v: &Option<String>) -> Option<String> {
     v.as_deref().map(connect_values).filter(|s| !s.is_empty())
+}
+
+fn load_pictures(album: &Album, resolve: &dyn Fn(&str) -> Option<PathBuf>) -> Result<Vec<Picture>, String> {
+    album.art.iter().map(|e| {
+        let path = resolve(&e.hash)
+            .ok_or_else(|| format!("stored image {} is missing", &e.hash[..8.min(e.hash.len())]))?;
+        let mut pic = Picture::from_reader(&mut File::open(&path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        pic.set_pic_type(Kind::lofty_type(e.kind));
+        Ok(pic)
+    }).collect()
 }
