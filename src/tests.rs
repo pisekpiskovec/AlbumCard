@@ -888,3 +888,15 @@ fn pictures_written_by_the_writer_are_read_back_with_their_kinds() {
     assert_eq!(skipped, 0);
     assert_eq!(pics.iter().map(|(k, b)| (*k, b[8])).collect::<Vec<_>>(), vec![(K::CoverFront, 1), (K::Leaflet, 2)]);
 }
+
+#[test]
+fn storing_the_same_bytes_twice_gives_one_file() {
+    let dir = std::env::temp_dir().join(format!("albumcard-store-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let bytes = [0x89, b'P', b'N', b'G', 13, 10, 26, 10, 7];
+    let a = crate::storage::store_bytes_in(&dir, &bytes).unwrap();
+    let b = crate::storage::store_bytes_in(&dir, &bytes).unwrap();
+    assert_eq!(a, b);
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    assert!(crate::storage::store_bytes_in(&dir, b"nope").is_err());
+}
