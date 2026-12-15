@@ -893,7 +893,7 @@ impl SimpleComponent for AppModel {
                 }
 
                 // Cover first, so a folder's cover wins over art embedded in its tracks.
-                if let Some(cover) = plan.cover && (plan.audio.is_empty() || self.album.art.is_empty()) {
+                if let Some(cover) = plan.cover && (plan.audio.is_empty() || self.album.cover_hash().is_none()) {
                     match store_image(cover) {
                         Ok(hash) => self.album.set_art(CoverFront, hash),
                         Err(e) => self.toast(&format!("Couldn't open image: {e}")),

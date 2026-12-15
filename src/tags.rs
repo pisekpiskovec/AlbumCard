@@ -428,7 +428,7 @@ fn picture_extension(picture: &Picture) -> Option<&'static str> {
         Some("jpg")
     } else if data.starts_with(b"GIF8") {
         Some("gif")
-    } else if data.starts_with(b"BM") {
+    } else if data.starts_with(b"BMP") {
         Some("bmp")
     } else {
         None
