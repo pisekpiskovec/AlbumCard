@@ -608,7 +608,7 @@ impl SimpleComponent for AppModel {
                         let mut track = Track::new(path.clone());
                         if track.apply_edit(edit).is_ok() {
                             if self.album.add_track(track, self.config.max_count_of_tracks_in_single) {
-                                self.art_from_track(&path);
+                                self.import_embedded_art(&path);
                             } else {
                                 self.toast(&format!(
                                     "Single cannot hold more than {} Track(s).",
@@ -893,7 +893,7 @@ impl SimpleComponent for AppModel {
                 }
 
                 // Cover first, so a folder's cover wins over art embedded in its tracks.
-                if let Some(cover) = plan.cover && (plan.audio.is_empty() || self.album.art_hashes.is_empty()) {
+                if let Some(cover) = plan.cover && (plan.audio.is_empty() || self.album.art.is_empty()) {
                     match store_image(cover) {
                         Ok(hash) => self.album.set_art(CoverFront, hash),
                         Err(e) => self.toast(&format!("Couldn't open image: {e}")),
@@ -928,7 +928,7 @@ impl SimpleComponent for AppModel {
                     }
                     if self.album.add_track(track, max) {
                         added += 1;
-                        self.art_from_track(&path);
+                        self.import_embedded_art(&path);
                     } else {
                         full += 1;
                     }
@@ -1110,6 +1110,7 @@ impl AppModel {
         dialog.present(Some(&self.window));
     }
 
+    #[deprecated]
     fn art_from_track(&mut self, audio: &std::path::Path) {
         if self.album.cover_hash().is_some() { return; }
         let Some(dir) = dirs::cache_dir().map(|d| d.join("albumcard").join("covers")) else { return; };
@@ -1128,6 +1129,25 @@ impl AppModel {
             Ok(None) => {}
             Err(e) => self.toast(&format!("Couldn't read the cover: {e}")),
         }
+    }
+
+    fn import_embedded_art(&mut self, audio: &std::path::Path) {
+        let (pictures, skipped) = match tags::extract_pictures(audio) {
+            Ok(r) => r,
+            Err(e) => return self.toast(&format!("Couldn't read the pictures: {e}")),
+        };
+        let mut added = 0;
+        for (kind, bytes) in pictures {
+            // One per kind per import: tracks of one album usually share art,
+            // and re-importing each track's copy would pile up near-duplicates.
+            if self.album.art_of(kind).next().is_some() { continue; }
+            match storage::store_bytes(&bytes) {
+                Ok(h) => { self.album.add_art(kind, h); added += 1; }
+                Err(e) => { self.toast(&format!("Couldn't store a picture: {e}")); }
+            }
+        }
+        if added > 0 { self.toast(&format!("Imported {added} picture(s) from the new track.")); }
+        if skipped > 0 { self.toast(&format!("{skipped} picture(s) in an unsupported format will be removed on save.")); }
     }
 
     fn rename_plan(&self) -> Result<Vec<PlannedRename>, Vec<String>> {

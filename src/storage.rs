@@ -1,5 +1,5 @@
 use std::{
-    fs::self, io::{self, Write}, path::PathBuf, time::SystemTime,
+    fs::self, io::{self, Write}, path::{Path, PathBuf}, time::SystemTime,
 };
 
 use gtk::glib;
@@ -94,7 +94,14 @@ pub fn delete_album(id: Uuid) -> io::Result<()> {
 
 /// Stores the image under its content hash and returns the hash.
 pub fn store_image(path: PathBuf) -> Result<String, String> {
-    let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+    store_bytes(&fs::read(&path).map_err(|e| e.to_string())?)
+}
+
+pub fn store_bytes(bytes: &[u8]) -> Result<String, String> {
+    store_bytes_in(&ensure_art_dir().map_err(|e| e.to_string())?, bytes)
+}
+
+pub fn store_bytes_in(dir: &Path, bytes: &[u8]) -> Result<String, String> {
     let ext = image_ext(&bytes).ok_or("Not a PNG, JPEG or WebP image")?;
     let hash = sha::Sha256::from_bytes(&bytes);
 

@@ -411,6 +411,7 @@ fn write_track(
 
 /// File extension for an embedded picture: from its MIME type,
 /// or sniffed from the first bytes when the tag didn't say.
+#[deprecated]
 fn picture_extension(picture: &Picture) -> Option<&'static str> {
     match picture.mime_type() {
         Some(lofty::picture::MimeType::Png) => return Some("png"),
@@ -437,6 +438,7 @@ fn picture_extension(picture: &Picture) -> Option<&'static str> {
 /// Saves the front cover embedded in `audio` (or, failing that, the first picture)
 /// as `<dest_dir>/<stem>.<ext>` and returns the new path.
 /// `Ok(None)` means the file simply has no usable picture.
+#[deprecated]
 pub fn extract_cover(audio: &Path, dest_dir: &Path, stem: &str) -> Result<Option<PathBuf>, TagError> {
     let tagged = Probe::open(audio)
         .map_err(err)?
@@ -543,4 +545,22 @@ fn load_pictures(album: &Album, resolve: &dyn Fn(&str) -> Option<PathBuf>) -> Re
         pic.set_pic_type(Kind::lofty_type(e.kind));
         Ok(pic)
     }).collect()
+}
+
+/// Every picture embedded in `audio`, in file order. Pictures whose bytes
+/// aren't a supported image are skipped and counted.
+pub fn extract_pictures(audio: &Path) -> Result<(Vec<(Kind, Vec<u8>)>, usize), TagError> {
+    let tagged = Probe::open(audio).map_err(err)?.options(parse_opts()).read().map_err(err)?;
+    let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) else {
+        return Ok((Vec::new(), 0));
+    };
+    let (mut out, mut skipped) = (Vec::new(), 0);
+    for p in tag.pictures() {
+        if crate::storage::image_ext(p.data()).is_some() {
+            out.push((Kind::albumcard_type(p.pic_type()), p.data().to_vec()));
+        } else {
+            skipped += 1;
+        }
+    }
+    Ok((out, skipped))
 }

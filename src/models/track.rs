@@ -22,6 +22,7 @@ pub struct Track {
     pub(crate) sort_composer: Option<String>,
     pub(crate) sort_performer: Option<String>,
     pub(crate) sort_track_title: Option<String>,
+    #[deprecated]
     pub art_hashes: Vec<(PictureType, String)>,
 }
 

@@ -836,7 +836,7 @@ fn the_art_list_is_written_in_order_and_is_the_truth() {
     album.add_track(track_at(path.clone(), "Song"), 1);
     album.add_art(K::CoverFront, "h1".into());
     album.add_art(K::CoverFront, "h2".into());
-    album.add_art(K::CoverFront, "h3".into());
+    album.add_art(K::CoverBack, "h3".into());
 
     let s = write_album_tags_with(&album, true, &resolve);
     assert!(s.art_error.is_none() && s.failures().next().is_none());
@@ -850,8 +850,6 @@ fn the_art_list_is_written_in_order_and_is_the_truth() {
     write_album_tags_with(&album, true, &resolve);
     assert!(pictures_in(&path).is_empty());
 }
-
-
 
 #[test]
 fn a_missing_stored_image_leaves_the_files_pictures_alone() {
@@ -870,4 +868,23 @@ fn a_missing_stored_image_leaves_the_files_pictures_alone() {
     let s = write_album_tags_with(&album, true, &|h| (h == "ok").then(|| img.clone()));
     assert!(s.art_error.is_some());
     assert_eq!(pictures_in(&path), vec![(L::CoverFront, 9)]);
+}
+
+#[test]
+fn pictures_written_by_the_writer_are_read_back_with_their_kinds() {
+    use crate::models::art::PictureType as K;
+    let dir = std::env::temp_dir().join("albumcard-art-tests");
+    fs::create_dir_all(&dir).unwrap();
+    let files: std::collections::HashMap<&str, PathBuf> =
+        [("h1", png(&dir, "r1.png", 1)), ("h2", png(&dir, "r2.png", 2))].into();
+    let path = silent_mp3("reader.mp3");
+    let mut album = Album::new(Ep, "A", "Artist", "", "G", None).unwrap();
+    album.add_track(track_at(path.clone(), "Song"), 1);
+    album.add_art(K::CoverFront, "h1".into());
+    album.add_art(K::Leaflet, "h2".into());
+    write_album_tags_with(&album, true, &|h| files.get(h).cloned());
+
+    let (pics, skipped) = crate::tags::extract_pictures(&path).unwrap();
+    assert_eq!(skipped, 0);
+    assert_eq!(pics.iter().map(|(k, b)| (*k, b[8])).collect::<Vec<_>>(), vec![(K::CoverFront, 1), (K::Leaflet, 2)]);
 }
