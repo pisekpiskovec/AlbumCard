@@ -102,10 +102,9 @@ pub fn store_bytes(bytes: &[u8]) -> Result<String, String> {
 }
 
 pub fn store_bytes_in(dir: &Path, bytes: &[u8]) -> Result<String, String> {
-    let ext = image_ext(&bytes).ok_or("Not a PNG, JPEG or WebP image")?;
-    let hash = sha::Sha256::from_bytes(&bytes);
-
-    let dir = ensure_art_dir().map_err(|e| e.to_string())?;
+    let ext = image_ext(bytes).ok_or("Not a PNG, JPEG, WebP, GIF or BMP image")?;
+    let hash = sha::Sha256::from_bytes(bytes);
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let target = dir.join(format!("{hash}.{ext}"));
     if target.exists() {
         return Ok(hash);
@@ -114,7 +113,7 @@ pub fn store_bytes_in(dir: &Path, bytes: &[u8]) -> Result<String, String> {
     let tmp = dir.join(format!(".{hash}.{}.tmp", std::process::id()));
     let written = (|| -> io::Result<()> {
         let mut f = fs::File::create(&tmp)?;
-        f.write_all(&bytes)?;
+        f.write_all(bytes)?;
         f.sync_all()?;
         fs::rename(&tmp, &target)
     })();
@@ -128,7 +127,7 @@ pub fn store_bytes_in(dir: &Path, bytes: &[u8]) -> Result<String, String> {
 /// Path of a stored image, if it exists. Doesn't create anything.
 pub fn art_path(hash: &str) -> Option<PathBuf> {
     let dir = arts_dir();
-    ["png", "jpg", "jpeg", "webp"]
+    ["png", "jpg", "jpeg", "webp", "gif", "bmp"]
         .iter()
         .map(|e| dir.join(format!("{hash}.{e}")))
         .find(|p| p.exists())
