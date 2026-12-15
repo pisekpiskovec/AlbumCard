@@ -1137,9 +1137,11 @@ impl AppModel {
             Err(e) => return self.toast(&format!("Couldn't read the pictures: {e}")),
         };
         let mut added = 0;
+        let had: Vec<_> = self.album.art.iter().map(|e| e.kind).collect();
         for (kind, bytes) in pictures {
             // One per kind per import: tracks of one album usually share art,
             // and re-importing each track's copy would pile up near-duplicates.
+            if had.contains(&kind) { continue; }
             if self.album.art_of(kind).next().is_some() { continue; }
             match storage::store_bytes(&bytes) {
                 Ok(h) => { self.album.add_art(kind, h); added += 1; }
